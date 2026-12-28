@@ -4,6 +4,10 @@ Every controller gets the same force limit, objective, number of simulations
 and range for the gains they share. Gains are chosen on one case: braking from
 0.8 m/s with a 20 kg payload. The search is random, so it is repeated with
 several seeds to show how much the result depends on luck.
+
+The five gain sets from run_controller_comparison.py are also run on the same
+cases, untuned, with the same force limit. So is matched_pd, a PD controller
+with the gains the original sliding mode has near zero error.
 """
 from multiprocessing import Pool
 from pathlib import Path
@@ -26,6 +30,7 @@ from controllers.sliding_mode import SlidingModeController
 from trajectories.aggressive_braking import AggressiveBrakingTrajectory
 from trajectories.s_curve_lane_change import SCurveLaneChangeTrajectory
 from trajectories.straight_line import StraightLineTrajectory
+from scripts.run_controller_comparison import CONTROLLERS as ORIGINALS
 
 TEMPLATE = ROOT / "models" / "mobile_base_payload_free.xml"
 
@@ -47,6 +52,9 @@ CONTROLLERS = {
         **SHARED, "lambda_pos": (0.5, 10.0), "k_robust": (1.0, 97.0),
         "eps": (0.02, 1.0)}),
 }
+
+# kp + lambda * k / eps and kd + k / eps for the original sliding mode gains.
+MATCHED_PD = {"kp_pos": 30.0 + 2.5 * 80.0 / 0.08, "kd_pos": 20.0 + 80.0 / 0.08}
 
 # name: (trajectory, seconds). The S-curve stops at 8 s because its reference
 # keeps a nonzero forward velocity after its position stops there.
@@ -70,13 +78,26 @@ def get_model(mass):
     return _models[mass]
 
 
+def make_controller(name, gains, force_limit):
+    """Build a tuned controller, or an original one when gains is None."""
+    if gains is not None:
+        cls = BaselinePDController if name == "matched_pd" else CONTROLLERS[name][0]
+        return cls(**gains, **FIXED, max_force=force_limit)
+    entry = next(e for e in ORIGINALS if "original_" + e["name"] == name)
+    controller = entry["controller_factory"]()
+    controller.max_force = force_limit
+    return controller
+
+
 def simulate(name, gains, force_limit, trajectory_name, mass):
     model = get_model(mass)
     data = mujoco.MjData(model)
     trajectory, duration = TRAJECTORIES[trajectory_name]
-    controller = CONTROLLERS[name][0](**gains, **FIXED, max_force=force_limit)
+    controller = make_controller(name, gains, force_limit)
     payload = model.jnt_qposadr[model.joint("payload_slide_x").id]
-    args = (model, data) if name == "payload_aware_pd" else (data,)
+    args = (data,)
+    if isinstance(controller, PayloadAwarePDController):
+        args = (model, data)
 
     steps = int(duration / model.opt.timestep)
     error, shift, force = np.empty(steps), np.empty(steps), np.empty(steps)
@@ -137,22 +158,26 @@ def write_csv(path, rows):
                              for k, v in row.items()})
 
 
-def summarize(rows, seeds):
-    """Average the cases within each search, then give median [min, max]."""
-    for title, tuning in (("Tuning case", True), ("Held-out cases", False)):
-        print(f"\n{title}: median [min, max] over {seeds} searches")
-        for name in CONTROLLERS:
-            line = f"{name:18}"
-            for key, digits in (("rms_error_m", 4), ("peak_shift_m", 4),
-                                ("mean_force_n", 1), ("peak_force_n", 1)):
-                values = [np.mean([r[key] for r in rows
-                                   if r["controller"] == name
-                                   and r["seed"] == seed
-                                   and r["used_for_tuning"] == tuning])
-                          for seed in range(seeds)]
-                line += (f"  {key} {np.median(values):.{digits}f} "
-                         f"[{min(values):.{digits}f}, {max(values):.{digits}f}]")
-            print(line)
+def summarize(rows):
+    """Print held-out means over payload mass: median [min, max] of searches."""
+    names = list(dict.fromkeys(r["controller"] for r in rows))
+    for trajectory in TRAJECTORIES:
+        print(f"\n{trajectory}, held-out payloads")
+        print(f"{'':26}{'RMS error (m)':26}{'peak shift (m)':16}mean force (N)")
+        for name in names:
+            means = {}
+            for key in ("rms_error_m", "peak_shift_m", "mean_force_n"):
+                by_seed = {}
+                for r in rows:
+                    if (r["controller"] == name and not r["used_for_tuning"]
+                            and r["trajectory"] == trajectory):
+                        by_seed.setdefault(r["seed"], []).append(r[key])
+                means[key] = [np.mean(v) for v in by_seed.values()]
+            rms = means["rms_error_m"]
+            spread = f"{np.median(rms):.4f} [{min(rms):.4f}, {max(rms):.4f}]"
+            print(f"{name:26}{spread:26}"
+                  f"{np.median(means['peak_shift_m']):<16.4f}"
+                  f"{np.median(means['mean_force_n']):.1f}")
 
 
 def main():
@@ -173,15 +198,17 @@ def main():
         tuned = pool.map(tune, [(name, seed, args.budget, args.force_limit)
                                 for name in CONTROLLERS
                                 for seed in range(args.seeds)], chunksize=1)
+        fixed = [("original_" + e["name"], 0, None) for e in ORIGINALS]
+        fixed.append(("matched_pd", 0, MATCHED_PD))
         rows = pool.map(test, [(name, seed, gains, args.force_limit, t, mass)
-                               for name, seed, gains in tuned
+                               for name, seed, gains in tuned + fixed
                                for t in TRAJECTORIES for mass in MASSES])
 
     write_csv(args.out / "tuned_gains.csv",
               [{"controller": name, "seed": seed, "gain": gain, "value": value}
                for name, seed, gains in tuned for gain, value in gains.items()])
     write_csv(args.out / "fair_comparison.csv", rows)
-    summarize(rows, args.seeds)
+    summarize(rows)
 
 
 if __name__ == "__main__":
