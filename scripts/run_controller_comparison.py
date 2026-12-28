@@ -13,7 +13,9 @@ from controllers.payload_aware_pd import PayloadAwarePDController
 from controllers.sliding_mode import SlidingModeController
 from controllers.adaptive_pd import AdaptivePDController
 from trajectories.aggressive_braking import AggressiveBrakingTrajectory
-
+import copy
+from config.payload_config import CONFIG
+from utils.generate_payload_models import generate_all_models
 
 LOG_DIR = ROOT / "logs" / "controller_comparison"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -265,6 +267,14 @@ def run_single_controller(controller_entry):
 
 
 def main():
+    config = copy.deepcopy(CONFIG)
+
+    config["payload_mass"] = 20.0
+    config["slide_range_min"] = -0.15
+    config["slide_range_max"] = 0.15
+
+    generate_all_models(config)
+
     for controller_entry in CONTROLLERS:
         run_single_controller(controller_entry)
 

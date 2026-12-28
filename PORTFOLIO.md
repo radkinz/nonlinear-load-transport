@@ -1,0 +1,1 @@
+I compared four feedback controllers for a mobile robot braking with a sliding load in MuJoCo. Sliding mode cut tracking error by 79% relative to PD in one test, yet produced the largest payload excursion.
