@@ -23,7 +23,9 @@ xychart-beta
     bar [0.25982, 0.21820, 0.23371, 0.05352]
 ```
 
-Sliding mode reduced RMS tracking error by about 79% relative to PD. It also had the largest peak shift. All four excursions slightly exceeded nominal travel in simulation. These are sample maxima relative to the initial payload offset, not guarantees about mechanical limits. One trajectory with different gains cannot establish robustness or hardware safety.
+Sliding mode reduced RMS tracking error by about 79% relative to this PD baseline, but most of that gap came from tuning. In a later check on the same trajectory, a PD controller with higher gains (`kp_pos=600`, `kd_pos=90`) and force limited to 97 N, about the peak sliding mode used, reached 0.051 m RMS error versus 0.054 m for sliding mode. That run is not part of the included scripts.
+
+Sliding mode also had the largest peak shift of the four controllers in the table. All four excursions slightly exceeded nominal travel in simulation. These are sample maxima relative to the initial payload offset, not guarantees about mechanical limits. One trajectory with different gains cannot establish robustness or hardware safety.
 
 ## Reproduce from the repository root
 
