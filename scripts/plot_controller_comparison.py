@@ -18,6 +18,7 @@ CSV_FILES = {
     "Payload-Aware PD": LOG_DIR / "payload_aware_pd.csv",
     "Sliding Mode": LOG_DIR / "sliding_mode.csv",
     "Adaptive PD": LOG_DIR / "adaptive_pd.csv",
+    "Tuned PD": LOG_DIR / "tuned_pd.csv",
 }
 
 BRAKE_START = 0.0

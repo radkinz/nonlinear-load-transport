@@ -84,6 +84,21 @@ CONTROLLERS = [
         ),
         "requires_model": False,
     },
+
+    # Same PD law as baseline_pd with higher gains. The force limit is about
+    # the peak force sliding mode used in this test.
+    {
+        "name": "tuned_pd",
+        "controller_factory": lambda: BaselinePDController(
+            kp_pos=600.0,
+            kd_pos=90.0,
+            kp_yaw=25.0,
+            kd_yaw=6.0,
+            max_force=97.0,
+            max_torque=60.0,
+        ),
+        "requires_model": False,
+    },
 ]
 
 
